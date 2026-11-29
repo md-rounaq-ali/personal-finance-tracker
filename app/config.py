@@ -2,6 +2,7 @@
 Application Configuration — loads from .env
 """
 import os
+from datetime import timedelta
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -25,6 +26,15 @@ class Config:
     SESSION_COOKIE_SAMESITE = 'Lax'
     # Enable secure cookie when running with HTTPS (e.g. Render)
     SESSION_COOKIE_SECURE = os.environ.get('RENDER', '').lower() in ('true', '1')
+
+    # Session & Remember-Me Lifetime Configuration (60 Days Persistent Login)
+    PERMANENT_SESSION_LIFETIME = timedelta(days=60)
+    REMEMBER_COOKIE_DURATION = timedelta(days=60)
+    REMEMBER_COOKIE_REFRESH_EACH_REQUEST = True
+    SESSION_REFRESH_EACH_REQUEST = True
+    REMEMBER_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SAMESITE = 'Lax'
+    REMEMBER_COOKIE_SECURE = os.environ.get('RENDER', '').lower() in ('true', '1')
 
     # Rate limiting defaults
     RATELIMIT_DEFAULT = "200 per day, 50 per hour"

@@ -56,7 +56,9 @@ def login():
             return redirect(url_for('auth.register', email=login_identifier if '@' in login_identifier else ''))
 
         if user.check_password(password):
-            login_user(user, remember=bool(request.form.get('remember')))
+            # Ensure session is permanent (persists for 60 days unless user logs out)
+            session.permanent = True
+            login_user(user, remember=True)
             next_page = request.args.get('next')
             flash('Welcome back! 👋', 'success')
             return redirect(next_page or url_for('dashboard.index'))
@@ -170,7 +172,8 @@ def verify_registration_otp():
         # Dispatch welcome email to new user
         send_welcome_email(user.email, user.username)
 
-        login_user(user)
+        session.permanent = True
+        login_user(user, remember=True)
         flash('Email verified and account created successfully! 🎉 A welcome email has been sent to your inbox.', 'success')
         return redirect(url_for('dashboard.index'))
 
@@ -320,5 +323,6 @@ def profile():
 @login_required
 def logout():
     logout_user()
+    session.clear()
     flash('You have been logged out.', 'info')
     return redirect(url_for('auth.login'))

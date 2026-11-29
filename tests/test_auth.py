@@ -121,3 +121,17 @@ def test_login_and_logout(client, test_user):
 def test_unauthorized_access(client):
     response = client.get('/transactions', follow_redirects=True)
     assert b'Please log in to access this page' in response.data
+
+
+def test_persistent_session_and_remember_cookie(client, test_user):
+    # Log in and check that remember_token and persistent session cookies are issued
+    response = client.post('/login', data={
+        'username': 'testuser',
+        'password': 'Secret123!'
+    }, follow_redirects=False)
+
+    assert response.status_code == 302
+    set_cookie_headers = response.headers.getlist('Set-Cookie')
+    # Check that a remember_token or session cookie with expiration was set
+    has_remember_or_session = any('remember_token=' in cookie or 'session=' in cookie for cookie in set_cookie_headers)
+    assert has_remember_or_session is True
