@@ -1,7 +1,7 @@
 """
 Authentication Routes — Login, Register with Email OTP, Forgot Password with OTP, Logout
 """
-from flask import Blueprint, render_template, redirect, url_for, flash, request, session
+from flask import Blueprint, render_template, redirect, url_for, flash, request, session, current_app
 from flask_login import login_user, logout_user, login_required, current_user
 from werkzeug.security import generate_password_hash
 from sqlalchemy import func
@@ -322,7 +322,25 @@ def profile():
 @auth_bp.route('/logout')
 @login_required
 def logout():
-    logout_user()
+    # Clear session state before logout_user() so Flask-Login clears the current
+    # request user cleanly, then delete remember_token with matching cookie flags.
     session.clear()
+    logout_user()
+    session.pop('_remember', None)
+    session.pop('_remember_seconds', None)
+    session.permanent = False
     flash('You have been logged out.', 'info')
-    return redirect(url_for('auth.login'))
+
+    response = redirect(url_for('auth.login'))
+    cookie_name = current_app.config.get('REMEMBER_COOKIE_NAME', 'remember_token')
+    response.delete_cookie(
+        cookie_name,
+        domain=current_app.config.get('REMEMBER_COOKIE_DOMAIN'),
+        path=current_app.config.get('REMEMBER_COOKIE_PATH', '/'),
+        secure=current_app.config.get('REMEMBER_COOKIE_SECURE', False),
+        httponly=current_app.config.get('REMEMBER_COOKIE_HTTPONLY', True),
+        samesite=current_app.config.get('REMEMBER_COOKIE_SAMESITE', 'Lax'),
+    )
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    response.headers['Pragma'] = 'no-cache'
+    return response

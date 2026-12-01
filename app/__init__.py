@@ -1,7 +1,7 @@
 """
 Personal Finance Tracker — Application Factory
 """
-from flask import Flask, render_template
+from flask import Flask, render_template, session
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_login import LoginManager
@@ -55,6 +55,12 @@ def create_app(config_class=Config):
 
     # Exempt REST API from CSRF token requirements (API clients use JSON/Auth)
     csrf.exempt(api_bp)
+
+    # Keep sessions restored from remember-me cookies permanent as well
+    @app.before_request
+    def ensure_permanent_session():
+        if session.get('_user_id') and not session.permanent:
+            session.permanent = True
 
     # Context processor — inject current year for templates
     @app.context_processor

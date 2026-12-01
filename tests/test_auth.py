@@ -101,12 +101,20 @@ def test_login_and_logout(client, test_user):
         'password': 'Secret123!'
     }, follow_redirects=True)
     assert login_resp.status_code == 200
+    assert login_resp.request.path == '/dashboard'
     assert b'Welcome back' in login_resp.data
 
-    # Logout
+    # Logout must clear both session and remember_token cookies and land on /login
     logout_resp = client.get('/logout', follow_redirects=True)
     assert logout_resp.status_code == 200
+    assert logout_resp.request.path == '/login'
+    assert b'Sign In' in logout_resp.data
     assert b'You have been logged out' in logout_resp.data
+
+    # Verify protected routes remain inaccessible after logout
+    dash_after_logout = client.get('/dashboard', follow_redirects=False)
+    assert dash_after_logout.status_code == 302
+    assert '/login' in dash_after_logout.headers['Location']
 
     # Unregistered user login redirect to register
     unregistered_resp = client.post('/login', data={
@@ -132,6 +140,16 @@ def test_persistent_session_and_remember_cookie(client, test_user):
 
     assert response.status_code == 302
     set_cookie_headers = response.headers.getlist('Set-Cookie')
-    # Check that a remember_token or session cookie with expiration was set
-    has_remember_or_session = any('remember_token=' in cookie or 'session=' in cookie for cookie in set_cookie_headers)
-    assert has_remember_or_session is True
+    assert any('remember_token=' in cookie for cookie in set_cookie_headers)
+
+    # Simulate browser restart clearing only temporary state while keeping remember_token
+    client.delete_cookie('session')
+    dash_resp = client.get('/dashboard', follow_redirects=False)
+    assert dash_resp.status_code == 200
+
+    # Explicit logout must revoke remember_token cleanly
+    raw_logout = client.get('/logout', follow_redirects=False)
+    assert raw_logout.status_code == 302
+    assert '/login' in raw_logout.headers['Location']
+    logout_cookies = raw_logout.headers.getlist('Set-Cookie')
+    assert any('remember_token=;' in c and 'Max-Age=0' in c for c in logout_cookies)
