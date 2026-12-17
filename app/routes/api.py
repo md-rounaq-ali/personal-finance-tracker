@@ -6,20 +6,24 @@ from flask_login import login_required, current_user
 from sqlalchemy import func, extract
 from datetime import date
 from decimal import Decimal
-from app import db
+from app import db, limiter
 from app.models import Transaction, Account, Category
 
 api_bp = Blueprint('api', __name__)
 
 
-@api_bp.route('/health', methods=['GET'])
+@api_bp.route('/health', methods=['GET', 'HEAD'])
+@limiter.exempt
 def health():
-    """Service health check endpoint"""
+    """Service health check endpoint for uptime monitors and keep-alive cron jobs"""
     try:
         db.session.execute(db.text("SELECT 1"))
         db_status = "healthy"
     except Exception as e:
+        db.session.rollback()
         db_status = f"unhealthy: {str(e)}"
+    finally:
+        db.session.remove()
 
     return jsonify({
         "status": "online",

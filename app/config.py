@@ -16,8 +16,16 @@ class Config:
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {
+        'pool_size': 3,
+        'max_overflow': 2,
+        'pool_timeout': 10,
         'pool_recycle': 280,
         'pool_pre_ping': True,
+        'connect_args': {
+            'connect_timeout': 5,
+            'read_timeout': 15,
+            'write_timeout': 15,
+        },
     }
 
     # Security & Cookie flags
@@ -30,19 +38,20 @@ class Config:
     # Session & Remember-Me Lifetime Configuration (60 Days Persistent Login)
     PERMANENT_SESSION_LIFETIME = timedelta(days=60)
     REMEMBER_COOKIE_DURATION = timedelta(days=60)
-    REMEMBER_COOKIE_REFRESH_EACH_REQUEST = True
+    REMEMBER_COOKIE_REFRESH_EACH_REQUEST = False
     SESSION_REFRESH_EACH_REQUEST = True
     REMEMBER_COOKIE_HTTPONLY = True
     REMEMBER_COOKIE_SAMESITE = 'Lax'
     REMEMBER_COOKIE_SECURE = os.environ.get('RENDER', '').lower() in ('true', '1')
 
     # Rate limiting defaults
-    RATELIMIT_DEFAULT = "200 per day, 50 per hour"
+    RATELIMIT_DEFAULT = "1000 per day, 200 per hour"
     RATELIMIT_STORAGE_URI = "memory://"
 
 
 class TestConfig(Config):
     TESTING = True
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
+    SQLALCHEMY_ENGINE_OPTIONS = {}
     WTF_CSRF_ENABLED = False
     RATELIMIT_ENABLED = False

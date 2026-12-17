@@ -40,3 +40,30 @@ def test_health_endpoints(client):
         assert resp.status_code == 200
         assert b'online' in resp.data
 
+        head_resp = client.head(endpoint)
+        assert head_resp.status_code == 200
+
+
+def test_health_endpoints_exempt_from_rate_limit():
+    from app import create_app, db
+    from app.config import TestConfig
+
+    class RateLimitedTestConfig(TestConfig):
+        RATELIMIT_ENABLED = True
+        RATELIMIT_DEFAULT = "2 per minute"
+
+    app = create_app(RateLimitedTestConfig)
+    with app.app_context():
+        db.create_all()
+
+    c = app.test_client()
+    for _ in range(10):
+        resp = c.get('/api/v1/health')
+        assert resp.status_code == 200
+        assert 'Set-Cookie' not in resp.headers
+
+    for _ in range(10):
+        resp = c.get('/health')
+        assert resp.status_code == 200
+        assert 'Set-Cookie' not in resp.headers
+

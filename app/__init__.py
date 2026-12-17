@@ -4,10 +4,11 @@ Personal Finance Tracker — Application Factory
 from flask import Flask, render_template, session
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
-from flask_login import LoginManager
+from flask_login import LoginManager, user_loaded_from_cookie
 from flask_wtf.csrf import CSRFProtect
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 from app.config import Config
 
 db = SQLAlchemy()
@@ -18,12 +19,20 @@ login_manager.login_message = 'Please log in to access this page.'
 login_manager.login_message_category = 'info'
 login_manager.session_protection = 'basic'
 csrf = CSRFProtect()
-limiter = Limiter(key_func=get_remote_address, default_limits=["200 per day", "50 per hour"])
+limiter = Limiter(key_func=get_remote_address, default_limits=["1000 per day", "200 per hour"])
+
+
+def _on_user_loaded_from_cookie(sender, user):
+    session.permanent = True
+    session['_remember'] = 'set'
 
 
 def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
+
+    # Trust reverse proxy headers (X-Forwarded-For / X-Forwarded-Proto) on Render
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     # Initialize extensions
     db.init_app(app)
@@ -56,11 +65,13 @@ def create_app(config_class=Config):
     # Exempt REST API from CSRF token requirements (API clients use JSON/Auth)
     csrf.exempt(api_bp)
 
-    # Keep sessions restored from remember-me cookies permanent as well
+    # Keep sessions restored from remember-me cookies permanent and refresh cookie
     @app.before_request
     def ensure_permanent_session():
         if session.get('_user_id') and not session.permanent:
             session.permanent = True
+
+    user_loaded_from_cookie.connect(_on_user_loaded_from_cookie, sender=app)
 
     # Context processor — inject current year for templates
     @app.context_processor
@@ -90,22 +101,38 @@ def create_app(config_class=Config):
         db.session.rollback()
         return render_template('errors/500.html', error=error), 500
 
-    # Auto-sync database schema on startup (ensures cloud DB always has required tables & columns)
+    # Auto-sync database schema on startup (fast check first to minimize cold-start latency)
     with app.app_context():
         try:
-            db.create_all()
             from sqlalchemy import inspect, text
-            inspector = inspect(db.engine)
-            if 'users' in inspector.get_table_names():
-                cols = [c['name'] for c in inspector.get_columns('users')]
-                with db.engine.connect() as conn:
-                    if 'is_admin' not in cols:
-                        conn.execute(text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN DEFAULT FALSE;"))
-                        conn.commit()
-                    if 'is_verified' not in cols:
-                        conn.execute(text("ALTER TABLE users ADD COLUMN is_verified BOOLEAN DEFAULT TRUE;"))
-                        conn.commit()
+            needs_sync = False
+            try:
+                db.session.execute(text("SELECT is_admin, is_verified FROM users LIMIT 1"))
+                db.session.execute(text("SELECT 1 FROM otp_verifications LIMIT 1"))
+            except Exception as check_err:
+                db.session.rollback()
+                err_msg = str(check_err).lower()
+                conn_failures = ("can't connect", "timed out", "connection refused", "lost connection", "10013", "2003", "2013")
+                if any(marker in err_msg for marker in conn_failures):
+                    app.logger.warning(f"Database unavailable during startup sync check: {check_err}")
+                else:
+                    needs_sync = True
+
+            if needs_sync:
+                db.create_all()
+                inspector = inspect(db.engine)
+                if 'users' in inspector.get_table_names():
+                    cols = [c['name'] for c in inspector.get_columns('users')]
+                    with db.engine.connect() as conn:
+                        if 'is_admin' not in cols:
+                            conn.execute(text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN DEFAULT FALSE;"))
+                            conn.commit()
+                        if 'is_verified' not in cols:
+                            conn.execute(text("ALTER TABLE users ADD COLUMN is_verified BOOLEAN DEFAULT TRUE;"))
+                            conn.commit()
         except Exception as e:
             app.logger.warning(f"Database schema auto-sync notice: {e}")
+        finally:
+            db.session.remove()
 
     return app

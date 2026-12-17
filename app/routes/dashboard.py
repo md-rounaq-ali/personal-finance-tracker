@@ -6,7 +6,7 @@ from flask_login import login_required, current_user
 from sqlalchemy import func, extract
 from datetime import datetime, date
 from decimal import Decimal
-from app import db
+from app import db, limiter
 from app.models import Transaction, Category, Account, Budget
 
 dashboard_bp = Blueprint('dashboard', __name__)
@@ -24,6 +24,7 @@ def home():
 
 
 @dashboard_bp.route('/robots.txt')
+@limiter.exempt
 def robots_txt():
     """Search Engine Crawling Directives for Googlebot & Bingbot"""
     content = """User-agent: *
@@ -42,20 +43,25 @@ Sitemap: https://personal-finance-tracker-l1n2.onrender.com/sitemap.xml
 
 
 @dashboard_bp.route('/sitemap.xml')
+@limiter.exempt
 def sitemap_xml():
     """XML Sitemap for Search Engine Indexing & PageRank Discovery"""
     return render_template('sitemap.xml'), 200, {'Content-Type': 'application/xml'}
 
 
-@dashboard_bp.route('/health')
-@dashboard_bp.route('/api/health')
+@dashboard_bp.route('/health', methods=['GET', 'HEAD'])
+@dashboard_bp.route('/api/health', methods=['GET', 'HEAD'])
+@limiter.exempt
 def health_check():
     """Direct root-level health check endpoint for uptime monitors & cron jobs"""
     try:
         db.session.execute(db.text("SELECT 1"))
         db_status = "healthy"
     except Exception as e:
+        db.session.rollback()
         db_status = f"unhealthy: {str(e)}"
+    finally:
+        db.session.remove()
 
     return {
         "status": "online",

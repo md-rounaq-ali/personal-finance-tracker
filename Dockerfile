@@ -27,5 +27,5 @@ COPY . .
 # Expose port
 EXPOSE 5000
 
-# Run with production Gunicorn WSGI server
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "3", "--timeout", "120", "run:app"]
+# Run with production Gunicorn WSGI server (respects dynamic PORT env var and low-RAM limits)
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 4 --timeout 120 run:app"]
