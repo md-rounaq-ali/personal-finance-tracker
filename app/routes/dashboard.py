@@ -49,6 +49,13 @@ def sitemap_xml():
     return render_template('sitemap.xml'), 200, {'Content-Type': 'application/xml'}
 
 
+@dashboard_bp.route('/ping', methods=['GET', 'HEAD'])
+@limiter.exempt
+def ping():
+    """Zero-latency keep-alive ping endpoint for uptime monitors (no DB round-trip)"""
+    return {"status": "online", "service": "FinTrack Keep-Alive"}, 200
+
+
 @dashboard_bp.route('/health', methods=['GET', 'HEAD'])
 @dashboard_bp.route('/api/health', methods=['GET', 'HEAD'])
 @limiter.exempt

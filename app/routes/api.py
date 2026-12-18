@@ -12,6 +12,13 @@ from app.models import Transaction, Account, Category
 api_bp = Blueprint('api', __name__)
 
 
+@api_bp.route('/ping', methods=['GET', 'HEAD'])
+@limiter.exempt
+def ping():
+    """Zero-latency keep-alive ping endpoint (no database round-trip)"""
+    return jsonify({"status": "online", "service": "FinTrack API"}), 200
+
+
 @api_bp.route('/health', methods=['GET', 'HEAD'])
 @limiter.exempt
 def health():

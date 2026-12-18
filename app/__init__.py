@@ -1,7 +1,8 @@
 """
 Personal Finance Tracker — Application Factory
 """
-from flask import Flask, render_template, session
+import threading
+from flask import Flask, render_template, session, request
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_login import LoginManager, user_loaded_from_cookie
@@ -73,6 +74,52 @@ def create_app(config_class=Config):
 
     user_loaded_from_cookie.connect(_on_user_loaded_from_cookie, sender=app)
 
+    # Defer schema auto-sync to first non-health request so Gunicorn binds $PORT immediately on cold wake
+    schema_state = {'done': False, 'lock': threading.Lock()}
+    skip_sync_paths = ('/ping', '/health', '/api/health', '/api/v1/ping', '/api/v1/health', '/robots.txt', '/sitemap.xml')
+
+    @app.before_request
+    def ensure_schema_synced():
+        if schema_state['done'] or app.config.get('TESTING'):
+            return
+        if request.path.startswith('/static/') or request.path in skip_sync_paths:
+            return
+        with schema_state['lock']:
+            if schema_state['done']:
+                return
+            schema_state['done'] = True
+            try:
+                from sqlalchemy import inspect, text
+                needs_sync = False
+                try:
+                    db.session.execute(text("SELECT is_admin, is_verified FROM users LIMIT 1"))
+                    db.session.execute(text("SELECT 1 FROM otp_verifications LIMIT 1"))
+                except Exception as check_err:
+                    db.session.rollback()
+                    err_msg = str(check_err).lower()
+                    conn_failures = ("can't connect", "timed out", "connection refused", "lost connection", "10013", "2003", "2013")
+                    if any(marker in err_msg for marker in conn_failures):
+                        app.logger.warning(f"Database unavailable during startup sync check: {check_err}")
+                    else:
+                        needs_sync = True
+
+                if needs_sync:
+                    db.create_all()
+                    inspector = inspect(db.engine)
+                    if 'users' in inspector.get_table_names():
+                        cols = [c['name'] for c in inspector.get_columns('users')]
+                        with db.engine.connect() as conn:
+                            if 'is_admin' not in cols:
+                                conn.execute(text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN DEFAULT FALSE;"))
+                                conn.commit()
+                            if 'is_verified' not in cols:
+                                conn.execute(text("ALTER TABLE users ADD COLUMN is_verified BOOLEAN DEFAULT TRUE;"))
+                                conn.commit()
+            except Exception as e:
+                app.logger.warning(f"Database schema auto-sync notice: {e}")
+            finally:
+                db.session.remove()
+
     # Context processor — inject current year for templates
     @app.context_processor
     def inject_globals():
@@ -100,39 +147,5 @@ def create_app(config_class=Config):
     def internal_error(error):
         db.session.rollback()
         return render_template('errors/500.html', error=error), 500
-
-    # Auto-sync database schema on startup (fast check first to minimize cold-start latency)
-    with app.app_context():
-        try:
-            from sqlalchemy import inspect, text
-            needs_sync = False
-            try:
-                db.session.execute(text("SELECT is_admin, is_verified FROM users LIMIT 1"))
-                db.session.execute(text("SELECT 1 FROM otp_verifications LIMIT 1"))
-            except Exception as check_err:
-                db.session.rollback()
-                err_msg = str(check_err).lower()
-                conn_failures = ("can't connect", "timed out", "connection refused", "lost connection", "10013", "2003", "2013")
-                if any(marker in err_msg for marker in conn_failures):
-                    app.logger.warning(f"Database unavailable during startup sync check: {check_err}")
-                else:
-                    needs_sync = True
-
-            if needs_sync:
-                db.create_all()
-                inspector = inspect(db.engine)
-                if 'users' in inspector.get_table_names():
-                    cols = [c['name'] for c in inspector.get_columns('users')]
-                    with db.engine.connect() as conn:
-                        if 'is_admin' not in cols:
-                            conn.execute(text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN DEFAULT FALSE;"))
-                            conn.commit()
-                        if 'is_verified' not in cols:
-                            conn.execute(text("ALTER TABLE users ADD COLUMN is_verified BOOLEAN DEFAULT TRUE;"))
-                            conn.commit()
-        except Exception as e:
-            app.logger.warning(f"Database schema auto-sync notice: {e}")
-        finally:
-            db.session.remove()
 
     return app

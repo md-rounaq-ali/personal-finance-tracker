@@ -35,7 +35,7 @@ def test_sitemap_xml(client):
 
 
 def test_health_endpoints(client):
-    for endpoint in ['/health', '/api/health', '/api/v1/health']:
+    for endpoint in ['/ping', '/api/v1/ping', '/health', '/api/health', '/api/v1/health']:
         resp = client.get(endpoint)
         assert resp.status_code == 200
         assert b'online' in resp.data
@@ -57,13 +57,9 @@ def test_health_endpoints_exempt_from_rate_limit():
         db.create_all()
 
     c = app.test_client()
-    for _ in range(10):
-        resp = c.get('/api/v1/health')
-        assert resp.status_code == 200
-        assert 'Set-Cookie' not in resp.headers
-
-    for _ in range(10):
-        resp = c.get('/health')
-        assert resp.status_code == 200
-        assert 'Set-Cookie' not in resp.headers
+    for endpoint in ['/ping', '/api/v1/ping', '/api/v1/health', '/health']:
+        for _ in range(10):
+            resp = c.get(endpoint)
+            assert resp.status_code == 200
+            assert 'Set-Cookie' not in resp.headers
 
